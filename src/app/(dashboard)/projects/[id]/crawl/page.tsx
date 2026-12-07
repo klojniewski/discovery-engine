@@ -28,7 +28,13 @@ export default async function CrawlPage({
         </p>
       </div>
 
-      <CrawlProgress projectId={id} initialStatus={project.status} pageCount={result.total} />
+      <CrawlProgress
+        projectId={id}
+        initialStatus={project.status}
+        pageCount={result.total}
+        pageLimit={project.settings?.pageLimit ?? null}
+        totalUrlCount={project.settings?.totalUrlCount ?? null}
+      />
 
       {result.total > 0 && (
         <CrawlResultsTable

@@ -84,6 +84,29 @@ export async function getAllCrawlResults(jobId: string): Promise<CrawlPage[]> {
   return (response.data ?? []) as CrawlPage[];
 }
 
+/**
+ * List every URL Firecrawl can discover on a site without scraping them.
+ * Much cheaper than a crawl (no per-page credits) and not capped by the crawl
+ * page limit, so it gives us the site's true URL count for coverage warnings.
+ */
+export async function mapSiteUrls(
+  url: string
+): Promise<{ total: number; links: string[] }> {
+  // Always pass an options object — the SDK throws on a bare URL (reads `.origin`
+  // off undefined options). The high limit avoids under-counting large sites.
+  const response = await api.mapUrl(url, { limit: 30000 });
+
+  if (!response.success) {
+    throw new Error(`Firecrawl map failed: ${response.error}`);
+  }
+
+  const links = ((response.links ?? []) as unknown[])
+    .map((l) => (typeof l === "string" ? l : (l as { url?: string }).url))
+    .filter((l): l is string => Boolean(l));
+
+  return { total: links.length, links };
+}
+
 export async function scrapeUrl(
   url: string
 ): Promise<{ markdown?: string; html?: string } | null> {

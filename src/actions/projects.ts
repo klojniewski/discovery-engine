@@ -8,7 +8,9 @@ import {
   startCrawl as firecrawlStart,
   getCrawlStatus as firecrawlStatus,
   getAllCrawlResults,
+  mapSiteUrls,
 } from "@/services/firecrawl";
+import { revalidatePath } from "next/cache";
 import { captureScreenshot, uploadScreenshot } from "@/services/screenshots";
 import crypto from "crypto";
 import { normalizeUrl } from "@/lib/url";
@@ -107,12 +109,27 @@ export async function startProjectCrawl(projectId: string) {
   const settings = project.settings as {
     pageLimit?: number;
     excludePaths?: string[];
+    totalUrlCount?: number;
+    totalUrlCountAt?: string;
   } | null;
 
   // Always exclude non-HTML resources from crawl (Firecrawl excludePaths uses regex on URL pathname)
   const defaultExcludes = [".*\\.pdf$", ".*\\.zip$", ".*\\.docx?$", ".*\\.xlsx?$", ".*\\.pptx?$"];
   const userExcludes = settings?.excludePaths ?? [];
   const allExcludes = [...defaultExcludes, ...userExcludes];
+
+  // Best-effort: capture the site's true URL count so we can flag an incomplete
+  // crawl afterwards. Never let a map failure block the crawl itself.
+  let totalUrlCount = settings?.totalUrlCount;
+  let totalUrlCountAt = settings?.totalUrlCountAt;
+  if (totalUrlCount == null) {
+    try {
+      totalUrlCount = (await mapSiteUrls(project.websiteUrl)).total;
+      totalUrlCountAt = new Date().toISOString();
+    } catch (err) {
+      console.warn(`Firecrawl map failed for ${project.websiteUrl}:`, err);
+    }
+  }
 
   const { jobId } = await firecrawlStart({
     url: project.websiteUrl,
@@ -125,11 +142,48 @@ export async function startProjectCrawl(projectId: string) {
     .set({
       status: "crawling",
       crawlStartedAt: new Date(),
-      settings: { ...settings, firecrawlJobId: jobId },
+      settings: { ...settings, firecrawlJobId: jobId, totalUrlCount, totalUrlCountAt },
     })
     .where(eq(projects.id, projectId));
 
   return { jobId };
+}
+
+/**
+ * Fetch (or refresh) the site's true URL count via Firecrawl /map and store it
+ * in settings. Best-effort: returns { total: null } on failure rather than throwing,
+ * so the UI can surface a soft error. Used before a crawl (limit warning) and to
+ * backfill the count for already-crawled projects.
+ */
+export async function refreshTotalUrlCount(projectId: string) {
+  const [project] = await db
+    .select()
+    .from(projects)
+    .where(eq(projects.id, projectId))
+    .limit(1);
+
+  if (!project) throw new Error("Project not found");
+
+  try {
+    const { total } = await mapSiteUrls(project.websiteUrl);
+    const settings = (project.settings as Record<string, unknown>) ?? {};
+
+    await db
+      .update(projects)
+      .set({
+        settings: {
+          ...settings,
+          totalUrlCount: total,
+          totalUrlCountAt: new Date().toISOString(),
+        },
+      })
+      .where(eq(projects.id, projectId));
+
+    revalidatePath(`/projects/${projectId}/crawl`);
+    return { total };
+  } catch (err) {
+    return { total: null, error: err instanceof Error ? err.message : String(err) };
+  }
 }
 
 export async function pollCrawlStatus(projectId: string) {

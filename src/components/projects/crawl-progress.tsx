@@ -2,21 +2,34 @@
 
 import { useEffect, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
-import { startProjectCrawl, pollCrawlStatus } from "@/actions/projects";
-import { Loader2 } from "lucide-react";
+import { startProjectCrawl, pollCrawlStatus, refreshTotalUrlCount } from "@/actions/projects";
+import { crawlCoverage, limitShortfall } from "@/lib/crawl-coverage";
+import { Loader2, AlertTriangle, CheckCircle2, RefreshCw } from "lucide-react";
 
 interface CrawlProgressProps {
   projectId: string;
   initialStatus: string;
   pageCount: number;
+  pageLimit: number | null;
+  totalUrlCount: number | null;
 }
 
-export function CrawlProgress({ projectId, initialStatus, pageCount }: CrawlProgressProps) {
+export function CrawlProgress({
+  projectId,
+  initialStatus,
+  pageCount,
+  pageLimit,
+  totalUrlCount: initialTotalUrlCount,
+}: CrawlProgressProps) {
   const [status, setStatus] = useState(initialStatus);
   const [total, setTotal] = useState(0);
   const [completed, setCompleted] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
+
+  const [totalUrlCount, setTotalUrlCount] = useState(initialTotalUrlCount);
+  const [countLoading, setCountLoading] = useState(false);
+  const [countError, setCountError] = useState<string | null>(null);
 
   const isCrawling = status === "crawling";
   const canStartCrawl = status === "created" || status === "crawl_failed";
@@ -38,6 +51,26 @@ export function CrawlProgress({ projectId, initialStatus, pageCount }: CrawlProg
     return () => clearInterval(interval);
   }, [isCrawling, projectId]);
 
+  // Before a crawl, fetch the site's true URL count once so we can warn if the
+  // configured limit is too low. Runs on mount when we don't already have it.
+  useEffect(() => {
+    if (!canStartCrawl || totalUrlCount != null || countLoading) return;
+    fetchCount();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canStartCrawl]);
+
+  function fetchCount() {
+    setCountError(null);
+    setCountLoading(true);
+    refreshTotalUrlCount(projectId)
+      .then((result) => {
+        if (result.total != null) setTotalUrlCount(result.total);
+        else setCountError(result.error ?? "Could not fetch URL count");
+      })
+      .catch((err) => setCountError(String(err)))
+      .finally(() => setCountLoading(false));
+  }
+
   function handleStartCrawl() {
     setError(null);
     startTransition(async () => {
@@ -49,6 +82,9 @@ export function CrawlProgress({ projectId, initialStatus, pageCount }: CrawlProg
       }
     });
   }
+
+  const shortfall = limitShortfall(pageLimit ?? 0, totalUrlCount);
+  const coverage = crawlCoverage(pageCount, totalUrlCount);
 
   return (
     <div className="space-y-4">
@@ -65,6 +101,40 @@ export function CrawlProgress({ projectId, initialStatus, pageCount }: CrawlProg
               ? "The previous crawl failed. You can retry."
               : "Ready to crawl. Click below to start discovering pages."}
           </p>
+
+          {/* True site size + limit warning */}
+          <div className="text-sm text-muted-foreground">
+            {countLoading ? (
+              <span className="inline-flex items-center gap-1.5">
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                Checking how many URLs this site has…
+              </span>
+            ) : totalUrlCount != null ? (
+              <span>
+                This site has <strong className="text-foreground tabular-nums">{totalUrlCount.toLocaleString()}</strong> discoverable URLs
+                {pageLimit != null && (
+                  <> · your page limit is <strong className="text-foreground tabular-nums">{pageLimit.toLocaleString()}</strong></>
+                )}
+              </span>
+            ) : countError ? (
+              <span className="inline-flex items-center gap-1.5">
+                Couldn&apos;t fetch URL count.
+                <button onClick={fetchCount} className="underline hover:text-foreground">Retry</button>
+              </span>
+            ) : null}
+          </div>
+
+          {shortfall > 0 && (
+            <div className="rounded-md bg-amber-50 border border-amber-200 p-3 text-sm text-amber-900 text-left flex items-start gap-2">
+              <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0 text-amber-600" />
+              <span>
+                Your limit of <strong className="tabular-nums">{pageLimit!.toLocaleString()}</strong> won&apos;t cover the whole site —
+                about <strong className="tabular-nums">{shortfall.toLocaleString()}</strong> URLs will be missed.
+                Increase the page limit in <strong>project settings</strong> before crawling to capture everything.
+              </span>
+            </div>
+          )}
+
           <Button onClick={handleStartCrawl} disabled={isPending}>
             {isPending ? (
               <>
@@ -105,12 +175,82 @@ export function CrawlProgress({ projectId, initialStatus, pageCount }: CrawlProg
       )}
 
       {isCrawled && pageCount > 0 && (
-        <div className="rounded-lg border border-green-200 bg-green-50 p-4">
-          <p className="text-sm text-green-900">
-            <strong>{pageCount} pages</strong> discovered. Go to the <strong>Analysis</strong> tab to classify templates and score content tiers.
-          </p>
+        <div className="space-y-3">
+          {/* Coverage indicator: crawled vs true site size */}
+          {coverage.isIncomplete ? (
+            <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 space-y-2">
+              <div className="flex items-start gap-2">
+                <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0 text-amber-600" />
+                <div className="text-sm text-amber-900">
+                  <p>
+                    Crawl incomplete — captured{" "}
+                    <strong className="tabular-nums">{coverage.crawled.toLocaleString()}</strong> of{" "}
+                    <strong className="tabular-nums">{coverage.total!.toLocaleString()}</strong> URLs
+                    {coverage.percent != null && <> ({coverage.percent}%)</>}.
+                    The page limit cut off about{" "}
+                    <strong className="tabular-nums">{coverage.missing.toLocaleString()}</strong> pages.
+                  </p>
+                </div>
+              </div>
+              <RefreshCountButton loading={countLoading} onClick={fetchCount} />
+            </div>
+          ) : (
+            <div className="rounded-lg border border-green-200 bg-green-50 p-4">
+              <div className="flex items-start gap-2">
+                <CheckCircle2 className="h-4 w-4 mt-0.5 shrink-0 text-green-600" />
+                <div className="text-sm text-green-900">
+                  <p>
+                    <strong>{pageCount.toLocaleString()} pages</strong> discovered
+                    {totalUrlCount != null ? (
+                      <> — full site coverage ({totalUrlCount.toLocaleString()} URLs).</>
+                    ) : (
+                      <>.</>
+                    )}{" "}
+                    Go to the <strong>Analysis</strong> tab to classify templates and score content tiers.
+                  </p>
+                  {totalUrlCount == null && (
+                    <div className="mt-2">
+                      <RefreshCountButton
+                        loading={countLoading}
+                        onClick={fetchCount}
+                        label="Check total site URLs"
+                      />
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+          {countError && (
+            <p className="text-xs text-destructive">Couldn&apos;t fetch URL count: {countError}</p>
+          )}
         </div>
       )}
     </div>
+  );
+}
+
+function RefreshCountButton({
+  loading,
+  onClick,
+  label = "Refresh URL count",
+}: {
+  loading: boolean;
+  onClick: () => void;
+  label?: string;
+}) {
+  return (
+    <button
+      onClick={onClick}
+      disabled={loading}
+      className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground disabled:opacity-50"
+    >
+      {loading ? (
+        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+      ) : (
+        <RefreshCw className="h-3.5 w-3.5" />
+      )}
+      {label}
+    </button>
   );
 }

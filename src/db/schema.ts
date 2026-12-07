@@ -23,6 +23,10 @@ export const projects = pgTable("projects", {
     notes?: string;
     firecrawlJobId?: string;
     excludePaths?: string[];
+    /** True site URL count from Firecrawl /map (not capped by pageLimit). */
+    totalUrlCount?: number;
+    /** ISO timestamp of when totalUrlCount was last fetched. */
+    totalUrlCountAt?: string;
     analysisStep?: string;
     analysisError?: string;
     analysisProgress?: { completed: number; total: number };
