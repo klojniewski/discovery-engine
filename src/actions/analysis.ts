@@ -2,7 +2,7 @@
 
 import { db } from "@/db";
 import { projects, pages, templates } from "@/db/schema";
-import { eq, and, asc, inArray } from "drizzle-orm";
+import { eq, and, asc, inArray, sql } from "drizzle-orm";
 import {
   groupPagesByUrlPrefix,
   splitListingPages,
@@ -774,6 +774,57 @@ export async function renameTemplate(templateId: string, displayName: string) {
     .update(templates)
     .set({ displayName })
     .where(eq(templates.id, templateId));
+}
+
+/**
+ * Merge several templates into one. Reassigns every page from the merged-away
+ * templates to the kept template, recomputes its page count, deletes the others,
+ * and optionally renames the result. Use when classification over-splits pages
+ * that share the same structure (e.g. one template per condition slug).
+ */
+export async function mergeTemplates(
+  projectId: string,
+  templateIds: string[],
+  keepId: string,
+  displayName?: string
+) {
+  if (templateIds.length < 2) {
+    throw new Error("Select at least 2 templates to merge");
+  }
+  if (!templateIds.includes(keepId)) {
+    throw new Error("The kept template must be one of the selected templates");
+  }
+
+  const mergedAway = templateIds.filter((id) => id !== keepId);
+
+  // Move pages off the merged-away templates onto the kept one.
+  await db
+    .update(pages)
+    .set({ templateId: keepId })
+    .where(inArray(pages.templateId, mergedAway));
+
+  const [{ count }] = await db
+    .select({ count: sql<number>`count(*)` })
+    .from(pages)
+    .where(eq(pages.templateId, keepId));
+
+  const name = displayName?.trim();
+  await db
+    .update(templates)
+    .set({
+      pageCount: Number(count),
+      // The merged template spans multiple URL prefixes, so a single pattern
+      // would be misleading — clear it.
+      urlPattern: null,
+      ...(name ? { displayName: name } : {}),
+    })
+    .where(eq(templates.id, keepId));
+
+  await db.delete(templates).where(inArray(templates.id, mergedAway));
+
+  revalidatePath(`/projects/${projectId}/analysis`);
+
+  return { keepId, mergedCount: mergedAway.length, pageCount: Number(count) };
 }
 
 export async function setRepresentativePage(templateId: string, pageId: string) {

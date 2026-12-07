@@ -168,7 +168,7 @@ export default async function AnalysisPage({
                 mode="templates"
               />
             </div>
-            <TemplateClusters templates={enrichedTemplates} />
+            <TemplateClusters projectId={id} templates={enrichedTemplates} />
           </section>
 
           {hasScoring && (
@@ -215,7 +215,7 @@ export default async function AnalysisPage({
                   mode="templates"
                 />
               </div>
-              <TemplateClusters templates={enrichedTemplates} />
+              <TemplateClusters projectId={id} templates={enrichedTemplates} />
             </section>
           )}
 

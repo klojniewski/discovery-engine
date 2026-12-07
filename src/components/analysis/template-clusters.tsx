@@ -1,16 +1,18 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Pencil, Check, X, RefreshCw, Loader2, Star } from "lucide-react";
-import { renameTemplate, getTemplatePages, recaptureTemplateScreenshot, setRepresentativePage } from "@/actions/analysis";
+import { Pencil, Check, X, RefreshCw, Loader2, Star, Merge } from "lucide-react";
+import { renameTemplate, getTemplatePages, recaptureTemplateScreenshot, setRepresentativePage, mergeTemplates } from "@/actions/analysis";
 
 interface Template {
   id: string;
@@ -31,7 +33,14 @@ interface TemplatePage {
   title: string | null;
 }
 
-export function TemplateClusters({ templates }: { templates: Template[] }) {
+export function TemplateClusters({
+  projectId,
+  templates,
+}: {
+  projectId: string;
+  templates: Template[];
+}) {
+  const router = useRouter();
   const [names, setNames] = useState<Record<string, string>>({});
   const [editing, setEditing] = useState<string | null>(null);
   const [editValue, setEditValue] = useState("");
@@ -46,6 +55,52 @@ export function TemplateClusters({ templates }: { templates: Template[] }) {
   const [isPending, startTransition] = useTransition();
   const [recapturing, setRecapturing] = useState<string | null>(null);
   const [screenshots, setScreenshots] = useState<Record<string, string>>({});
+
+  // Multi-select + merge
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [mergeOpen, setMergeOpen] = useState(false);
+  const [mergeName, setMergeName] = useState("");
+  const [merging, setMerging] = useState(false);
+
+  function toggleSelect(id: string) {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  const selectedTemplates = templates.filter((t) => selected.has(t.id));
+  // Keep the largest template as the merge target — it usually holds the
+  // representative page/screenshot we want to retain.
+  const keepTemplate = selectedTemplates.reduce<Template | null>(
+    (best, t) => (!best || (t.pageCount ?? 0) > (best.pageCount ?? 0) ? t : best),
+    null
+  );
+
+  function openMerge() {
+    if (!keepTemplate) return;
+    setMergeName(names[keepTemplate.id] || keepTemplate.displayName || keepTemplate.name);
+    setMergeOpen(true);
+  }
+
+  function confirmMerge() {
+    if (!keepTemplate || selected.size < 2) return;
+    setMerging(true);
+    startTransition(async () => {
+      try {
+        await mergeTemplates(projectId, [...selected], keepTemplate.id, mergeName);
+        setSelected(new Set());
+        setMergeOpen(false);
+        router.refresh();
+      } catch (err) {
+        console.error("Merge failed:", err);
+      } finally {
+        setMerging(false);
+      }
+    });
+  }
 
   if (templates.length === 0) {
     return (
@@ -104,6 +159,25 @@ export function TemplateClusters({ templates }: { templates: Template[] }) {
 
   return (
     <>
+      {selected.size > 0 && (
+        <div className="sticky top-0 z-10 mb-4 flex items-center justify-between gap-3 rounded-lg border bg-background/95 backdrop-blur px-4 py-2.5 shadow-sm">
+          <span className="text-sm">
+            <strong>{selected.size}</strong> template{selected.size === 1 ? "" : "s"} selected
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => setSelected(new Set())}
+              className="text-sm text-muted-foreground hover:text-foreground"
+            >
+              Clear
+            </button>
+            <Button size="sm" onClick={openMerge} disabled={selected.size < 2}>
+              <Merge className="mr-1.5 h-3.5 w-3.5" />
+              Merge{selected.size >= 2 ? ` ${selected.size}` : ""}
+            </Button>
+          </div>
+        </div>
+      )}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {templates
           .sort((a, b) => {
@@ -117,12 +191,27 @@ export function TemplateClusters({ templates }: { templates: Template[] }) {
             const displayName =
               names[template.id] || template.displayName || template.name;
 
+            const isSelected = selected.has(template.id);
+
             return (
               <div
                 key={template.id}
-                className="rounded-lg border p-4 space-y-3"
+                className={`rounded-lg border p-4 space-y-3 transition-shadow ${
+                  isSelected ? "ring-2 ring-primary border-primary" : ""
+                }`}
               >
                 <div className="aspect-video rounded-md overflow-hidden bg-muted relative group">
+                  <button
+                    onClick={() => toggleSelect(template.id)}
+                    className={`absolute top-2 left-2 z-10 flex h-6 w-6 items-center justify-center rounded-md border transition-colors ${
+                      isSelected
+                        ? "bg-primary border-primary text-primary-foreground"
+                        : "bg-background/80 border-input text-transparent opacity-0 group-hover:opacity-100 hover:text-muted-foreground"
+                    }`}
+                    title={isSelected ? "Deselect" : "Select to merge"}
+                  >
+                    <Check className="h-4 w-4" />
+                  </button>
                   {(screenshots[template.id] || template.representativeScreenshot) ? (
                     <img
                       src={screenshots[template.id] || template.representativeScreenshot!}
@@ -274,6 +363,63 @@ export function TemplateClusters({ templates }: { templates: Template[] }) {
               })}
             </div>
           )}
+        </DialogContent>
+      </Dialog>
+
+      {/* Merge dialog */}
+      <Dialog open={mergeOpen} onOpenChange={(open) => !merging && setMergeOpen(open)}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Merge {selectedTemplates.length} templates</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4">
+            <p className="text-sm text-muted-foreground">
+              These templates will be combined into one. All their pages move into
+              a single template and the others are removed.
+            </p>
+
+            <div className="rounded-md border divide-y max-h-48 overflow-y-auto">
+              {selectedTemplates.map((t) => {
+                const label = names[t.id] || t.displayName || t.name;
+                return (
+                  <div key={t.id} className="flex items-center justify-between gap-2 px-3 py-2 text-sm">
+                    <span className="truncate">{label}</span>
+                    <span className="text-xs text-muted-foreground tabular-nums shrink-0">
+                      {t.pageCount} pages
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-sm font-medium">Merged template name</label>
+              <Input
+                value={mergeName}
+                onChange={(e) => setMergeName(e.target.value)}
+                placeholder="e.g. Condition Treatment (by location)"
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-2">
+              <Button variant="outline" onClick={() => setMergeOpen(false)} disabled={merging}>
+                Cancel
+              </Button>
+              <Button onClick={confirmMerge} disabled={merging || !mergeName.trim()}>
+                {merging ? (
+                  <>
+                    <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                    Merging...
+                  </>
+                ) : (
+                  <>
+                    <Merge className="mr-1.5 h-3.5 w-3.5" />
+                    Merge into one
+                  </>
+                )}
+              </Button>
+            </div>
+          </div>
         </DialogContent>
       </Dialog>
     </>
