@@ -1,6 +1,30 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { ProjectTabs } from "@/components/projects/project-tabs";
+import { getProject } from "@/actions/projects";
+
+/**
+ * Names the browser tab after the project, so several open projects stay
+ * tellable apart. Tab pages set their own short title (e.g. "Analysis") and
+ * the template folds the client name in behind it.
+ */
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}): Promise<Metadata> {
+  const { id } = await params;
+  const project = await getProject(id);
+  const client = project?.clientName ?? "Project";
+
+  return {
+    title: {
+      default: client,
+      template: `%s · ${client}`,
+    },
+  };
+}
 
 export default async function ProjectLayout({
   children,

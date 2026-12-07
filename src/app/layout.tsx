@@ -14,7 +14,10 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Discovery Engine | Pagepro",
+  title: {
+    default: "Discovery Engine | Pagepro",
+    template: "%s | Discovery Engine",
+  },
   description: "AI-powered website analysis for migration auditing",
 };
 

@@ -6,6 +6,8 @@ import { desc, eq, sql } from "drizzle-orm";
 import { Badge } from "@/components/ui/badge";
 import { getAllProjectCosts } from "@/actions/costs";
 
+export const metadata = { title: "Projects" };
+
 export default async function ProjectsPage() {
   const [allProjects, costMap, pageCounts] = await Promise.all([
     db.select().from(projects).orderBy(desc(projects.createdAt)),

@@ -1,6 +1,8 @@
 import { getSectionTypesGrouped } from "@/actions/section-types";
 import { SectionLibrary } from "@/components/settings/section-library";
 
+export const metadata = { title: "Settings" };
+
 export default async function SettingsPage() {
   const grouped = await getSectionTypesGrouped();
 

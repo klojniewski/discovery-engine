@@ -3,6 +3,8 @@ import { notFound } from "next/navigation";
 import { CrawlProgress } from "@/components/projects/crawl-progress";
 import { CrawlResultsTable } from "@/components/projects/crawl-results-table";
 
+export const metadata = { title: "Crawl" };
+
 export default async function CrawlPage({
   params,
   searchParams,

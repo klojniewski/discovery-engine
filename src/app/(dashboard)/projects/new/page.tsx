@@ -1,6 +1,8 @@
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { NewProjectForm } from "@/components/projects/new-project-form";
 
+export const metadata = { title: "New project" };
+
 export default function NewProjectPage() {
   return (
     <div className="max-w-2xl">

@@ -14,6 +14,8 @@ import { ContentTiers } from "@/components/analysis/content-tiers";
 import { SectionInventory } from "@/components/analysis/section-inventory";
 import type { PageSection } from "@/types/page-sections";
 
+export const metadata = { title: "Analysis" };
+
 export default async function AnalysisPage({
   params,
 }: {

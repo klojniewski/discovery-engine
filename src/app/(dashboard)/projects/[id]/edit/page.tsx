@@ -2,6 +2,8 @@ import { getProject } from "@/actions/projects";
 import { notFound } from "next/navigation";
 import { ProjectForm } from "@/components/projects/project-form";
 
+export const metadata = { title: "Edit project" };
+
 export default async function EditProjectPage({
   params,
 }: {

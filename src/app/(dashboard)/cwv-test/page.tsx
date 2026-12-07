@@ -1,5 +1,7 @@
 import { CwvTestClient } from "@/components/cwv-test/cwv-test-client";
 
+export const metadata = { title: "CWV Test" };
+
 export default function CwvTestPage() {
   return (
     <div className="space-y-6 max-w-5xl">

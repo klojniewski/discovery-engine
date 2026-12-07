@@ -12,6 +12,8 @@ import { PsiButton } from "@/components/seo/seo-actions";
 import { CruxOverview } from "@/components/seo/crux-overview";
 import { PsiRerunButton } from "@/components/seo/psi-rerun-button";
 
+export const metadata = { title: "Performance" };
+
 function scoreColor(score: number | null): string {
   if (score === null) return "text-muted-foreground";
   if (score >= 90) return "text-green-600";

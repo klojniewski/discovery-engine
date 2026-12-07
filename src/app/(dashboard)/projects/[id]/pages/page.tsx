@@ -19,6 +19,8 @@ import { PageTreeView } from "@/components/pages/page-tree-view";
 import { PagesTable } from "@/components/pages/pages-table";
 import { ExportPagesButton } from "@/components/pages/export-pages-button";
 
+export const metadata = { title: "Pages" };
+
 export default async function PagesListPage({
   params,
   searchParams,

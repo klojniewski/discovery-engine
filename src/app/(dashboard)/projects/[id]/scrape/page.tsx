@@ -4,6 +4,8 @@ import { PageTree } from "@/components/projects/page-tree";
 import { ScrapeRunner } from "@/components/projects/scrape-runner";
 import { ScrapeResultsTable } from "@/components/projects/scrape-results-table";
 
+export const metadata = { title: "Scrape" };
+
 export default async function ScrapePage({
   params,
 }: {

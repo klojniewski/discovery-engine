@@ -15,6 +15,8 @@ import { SectionNotes } from "@/components/report/section-notes";
 import { SeoBaselineReport } from "@/components/report/seo-baseline-report";
 import type { SeoBaselineData } from "@/types/report";
 
+export const metadata = { title: "Report" };
+
 export default async function ReportPage({
   params,
 }: {

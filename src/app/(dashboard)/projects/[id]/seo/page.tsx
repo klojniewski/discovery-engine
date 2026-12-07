@@ -12,6 +12,8 @@ import {
 import Link from "next/link";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 
+export const metadata = { title: "SEO" };
+
 export default async function SeoPage({
   params,
   searchParams,

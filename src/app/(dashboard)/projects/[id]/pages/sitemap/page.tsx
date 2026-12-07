@@ -4,6 +4,8 @@ import Link from "next/link";
 import { ChevronLeft } from "lucide-react";
 import { SitemapTreemap } from "@/components/pages/sitemap-treemap";
 
+export const metadata = { title: "Visual sitemap" };
+
 export default async function SitemapPage({
   params,
 }: {
